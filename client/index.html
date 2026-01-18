@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <style>
+      body {
+        font-family: sans-serif;
+        padding: 20px;
+      }
+      #player {
+        margin-top: 20px;
+      }
+      #overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.8);
+        z-index: 10;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        color: white;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="overlay">
+      <h1>click to unblock browser autoplay behaviour</h1>
+    </div>
+    <div id="player"></div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://www.youtube.com/iframe_api" async></script>
+
+    <script>
+      const socket = io();
+      var player;
+      let isServerSignal = false;
+
+      document.getElementById("overlay").addEventListener("click", (event) => {
+        document.getElementById("overlay").remove();
+        if (player && player.isMuted()) player.unMute();
+      });
+
+      function onYouTubeIframeAPIReady() {
+        console.log("API Ready");
+        player = new YT.Player("player", {
+          height: "390",
+          width: "640",
+          videoId: "mprkqDNUQb0",
+          playerVars: {
+            playsinline: 1,
+          },
+          events: {
+            onReady: onPlayerReady,
+            onStateChange: onPlayerStateChange,
+          },
+        });
+      }
+
+      function onPlayerReady(event) {
+        console.log("Player is Ready");
+      }
+
+      function onPlayerStateChange(event) {
+        if (isServerSignal) {
+          if (
+            event.data === YT.PlayerState.PLAYING ||
+            event.data === YT.PlayerState.PAUSED
+          )
+            isServerSignal = false;
+          return;
+        }
+        if (event.data === YT.PlayerState.PLAYING) {
+          socket.emit("play");
+          console.log(`sent play signal`);
+        } else if (event.data === YT.PlayerState.PAUSED) {
+          socket.emit("pause");
+          console.log(`sent pause signal`);
+        }
+        // else if (event.data === YT.PlayerState.ENDED) {
+        // // video end cond
+        // }
+      }
+
+      function stopVideo() {
+        player.stopVideo();
+      }
+
+      socket.on("play", () => {
+        console.log("recieved play signal");
+        isServerSignal = true;
+        player.playVideo();
+      });
+
+      socket.on("pause", () => {
+        console.log("recieved pause signal");
+        isServerSignal = true;
+        player.pauseVideo();
+      });
+    </script>
+  </body>
+</html>
