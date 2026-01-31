@@ -12,6 +12,9 @@
       #player {
         margin-top: 20px;
       }
+      .video-wrapper iframe {
+        pointer-events: none;
+      }
       #overlay {
         position: fixed;
         top: 0;
@@ -32,76 +35,138 @@
     <div id="overlay">
       <h1>click to unblock browser autoplay behaviour</h1>
     </div>
-    <div id="player"></div>
+    <div class="video-wrapper">
+      <div id="player"></div>
+      <button id="controller">Play</button>
+    </div>
 
     <script src="/socket.io/socket.io.js"></script>
     <script src="https://www.youtube.com/iframe_api" async></script>
 
     <script>
       const socket = io();
-      var player;
-      let isServerSignal = false;
+      const playerStates = {
+        UNSTARTED: -1,
+        ENDED: 0,
+        PLAYING: 1,
+        PAUSED: 2,
+        BUFFERING: 3,
+        CUED: 5,
+      };
+      let player;
+      let isPlayerReady = false;
+      let loadedVideoId = null;
+      let pendingRoomState = null;
+      let lastRoomState = null;
+      let isAutoplayUnlocked = false;
 
       document.getElementById("overlay").addEventListener("click", (event) => {
+        isAutoplayUnlocked = true;
         document.getElementById("overlay").remove();
-        if (player && player.isMuted()) player.unMute();
+
+        if (isPlayerReady && lastRoomState) {
+          applyRoomState(lastRoomState);
+        }
       });
+
+      socket.on("room-state", (roomState) => {
+        lastRoomState = roomState;
+        if (!isPlayerReady || !isAutoplayUnlocked) {
+          pendingRoomState = roomState;
+          console.log("waiting for player");
+          return;
+        }
+
+        applyRoomState(roomState);
+      });
+
+      function applyRoomState(state) {
+        let videoTime = state.videoTime;
+        if (state.isPlaying && state.startedAt) {
+          videoTime += (Date.now() - state.startedAt) / 1000;
+        }
+
+        if (loadedVideoId !== state.videoId) {
+          player.loadVideoById({
+            videoId: state.videoId,
+            startSeconds: videoTime,
+          });
+
+          loadedVideoId = state.videoId;
+          return;
+        } else {
+          const currentTime = player.getCurrentTime();
+          const drift = Math.abs(currentTime - videoTime);
+          if (drift > 0.5) {
+            player.seekTo(videoTime, true);
+          }
+        }
+
+        if (state.isPlaying && state.startedAt) {
+          player.playVideo();
+        } else {
+          player.pauseVideo();
+        }
+      }
 
       function onYouTubeIframeAPIReady() {
         console.log("API Ready");
         player = new YT.Player("player", {
           height: "390",
           width: "640",
-          videoId: "mprkqDNUQb0",
+          videoId: "",
           playerVars: {
             playsinline: 1,
+            controls: 0,
+            disablekb: 1,
+            rel: 0,
           },
           events: {
             onReady: onPlayerReady,
             onStateChange: onPlayerStateChange,
           },
         });
+
+        const btn = document.getElementById("controller");
+        btn.addEventListener("click", (e) => {
+          switch (player.getPlayerState()) {
+            case playerStates.UNSTARTED:
+            case playerStates.PAUSED:
+            case playerStates.CUED:
+              socket.emit("play-request");
+              break;
+            case playerStates.PLAYING:
+            case playerStates.BUFFERING:
+              socket.emit("pause-request");
+              break;
+          }
+        });
       }
 
       function onPlayerReady(event) {
         console.log("Player is Ready");
+        isPlayerReady = true;
+        if (pendingRoomState) {
+          applyRoomState(pendingRoomState);
+          pendingRoomState = null;
+        }
       }
 
-      function onPlayerStateChange(event) {
-        if (isServerSignal) {
-          if (
-            event.data === YT.PlayerState.PLAYING ||
-            event.data === YT.PlayerState.PAUSED
-          )
-            isServerSignal = false;
-          return;
-        }
-        if (event.data === YT.PlayerState.PLAYING) {
-          socket.emit("play");
-          console.log(`sent play signal`);
-        } else if (event.data === YT.PlayerState.PAUSED) {
-          socket.emit("pause");
-          console.log(`sent pause signal`);
-        }
-        // else if (event.data === YT.PlayerState.ENDED) {
-        // // video end cond
-        // }
-      }
+      function onPlayerStateChange(event) {}
 
       function stopVideo() {
         player.stopVideo();
       }
 
-      socket.on("play", () => {
-        console.log("recieved play signal");
-        isServerSignal = true;
-        player.playVideo();
-      });
-
-      socket.on("pause", () => {
-        console.log("recieved pause signal");
-        isServerSignal = true;
-        player.pauseVideo();
+      socket.on("reset", (state) => {
+        console.log("recieved reset");
+        loadedVideoId = null;
+        lastRoomState = state;
+        if (isPlayerReady && isAutoplayUnlocked) {
+          applyRoomState(state);
+        } else {
+          pendingRoomState = state;
+        }
       });
     </script>
   </body>
