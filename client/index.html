@@ -44,7 +44,8 @@
     <script src="https://www.youtube.com/iframe_api" async></script>
 
     <script>
-      const socket = io();
+      const roomId = location.pathname.split("/").pop();
+      const socket = io({ query: { roomId } });
       const playerStates = {
         UNSTARTED: -1,
         ENDED: 0,
