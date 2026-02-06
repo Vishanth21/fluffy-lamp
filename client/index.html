@@ -60,6 +60,7 @@
       let pendingRoomState = null;
       let lastRoomState = null;
       let isAutoplayUnlocked = false;
+      const btn = document.getElementById("controller");
 
       document.getElementById("overlay").addEventListener("click", (event) => {
         isAutoplayUnlocked = true;
@@ -72,6 +73,8 @@
 
       socket.on("room-state", (roomState) => {
         lastRoomState = roomState;
+        if(socket.id !== roomState.ownerId) btn.disabled = true;
+        else btn.disabled = false;
         if (!isPlayerReady || !isAutoplayUnlocked) {
           pendingRoomState = roomState;
           console.log("waiting for player");
@@ -128,7 +131,6 @@
           },
         });
 
-        const btn = document.getElementById("controller");
         btn.addEventListener("click", (e) => {
           switch (player.getPlayerState()) {
             case playerStates.UNSTARTED:
