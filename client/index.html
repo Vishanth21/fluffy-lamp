@@ -39,7 +39,8 @@
       <div id="player"></div>
       <button id="controller">Play</button>
     </div>
-
+    <div>Room: <span id="roomId"></span> 
+    <button onclick="copyRoomUrl()" id="cpyBtn">Copy Link</button></div>    
     <script src="/socket.io/socket.io.js"></script>
     <script src="https://www.youtube.com/iframe_api" async></script>
 
@@ -70,7 +71,14 @@
           applyRoomState(lastRoomState);
         }
       });
+      document.getElementById('roomId').textContent = roomId;
 
+      function copyRoomUrl() {
+        navigator.clipboard.writeText(window.location.href);
+        const cpyBtn = document.getElementById("cpyBtn");
+        cpyBtn.textContent = "Copied!";
+        setTimeout(() => cpyBtn.textContent = "Copy Link", 1000);
+      }
       socket.on("room-state", (roomState) => {
         lastRoomState = roomState;
         if(socket.id !== roomState.ownerId) btn.disabled = true;
