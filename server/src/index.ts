@@ -51,6 +51,11 @@ function getRoom(roomId: string, socketId: string): Room {
   return rooms[roomId]!;
 }
 
+
+app.get('/', (_req: any, res: any) => {
+  res.sendFile(path.join(process.cwd(), '../client/landing.html'))
+});
+
 app.get('/room/:roomId', (_req: any, res: any) => {
   res.sendFile(path.join(process.cwd(), '../client/index.html'))
 });

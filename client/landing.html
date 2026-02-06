@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Document</title>
+</head>
+<body>
+  <input id="roomInput" placeholder="room name">
+<button onclick="joinRoom()">Join Room</button>
+<button onclick="createRoom()">Create New Room</button>
+
+<script>
+  function createRoom() {
+    const id = Math.random().toString(36).slice(2, 8);
+    window.location = `/room/${id}`;
+  }
+  
+  function joinRoom() {
+    const room = document.getElementById('roomInput').value;
+    if(room) window.location = `/room/${room}`;
+  }
+</script>
+</body>
+</html>
