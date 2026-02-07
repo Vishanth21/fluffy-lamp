@@ -39,8 +39,14 @@
       <div id="player"></div>
       <button id="controller">Play</button>
     </div>
-    <div>Room: <span id="roomId"></span> 
-    <button onclick="copyRoomUrl()" id="cpyBtn">Copy Link</button></div>    
+    <div id="videoControl" style="display: none">
+      <input id="videoInput" placeholder="Paste YouTube URL or ID" />
+      <button onclick="loadVideo()">Load Video</button>
+    </div>
+    <div>
+      Room: <span id="roomId"></span>
+      <button onclick="copyRoomUrl()" id="cpyBtn">Copy Link</button>
+    </div>
     <script src="/socket.io/socket.io.js"></script>
     <script src="https://www.youtube.com/iframe_api" async></script>
 
@@ -71,17 +77,41 @@
           applyRoomState(lastRoomState);
         }
       });
-      document.getElementById('roomId').textContent = roomId;
+      document.getElementById("roomId").textContent = roomId;
 
       function copyRoomUrl() {
         navigator.clipboard.writeText(window.location.href);
         const cpyBtn = document.getElementById("cpyBtn");
         cpyBtn.textContent = "Copied!";
-        setTimeout(() => cpyBtn.textContent = "Copy Link", 1000);
+        setTimeout(() => (cpyBtn.textContent = "Copy Link"), 1000);
+      }
+      function extractVideoId(input) {
+        // handle full URLs: https://youtube.com/watch?v=ABC123
+        // handle short URLs: https://youtu.be/ABC123
+        // handle raw IDs: ABC123
+
+        const match = input.match(
+          /(?:youtube\.com\/watch\?v=|youtu\.be\/|^)([a-zA-Z0-9_-]{11})/,
+        );
+        return match ? match[1] : null;
+      }
+
+      function loadVideo() {
+        const input = document.getElementById("videoInput").value;
+        const videoId = extractVideoId(input);
+        if (videoId) {
+          socket.emit("load-video", videoId);
+          document.getElementById("videoInput").value = "";
+        }
       }
       socket.on("room-state", (roomState) => {
         lastRoomState = roomState;
-        if(socket.id !== roomState.ownerId) btn.disabled = true;
+        if (socket.id === roomState.ownerId) {
+          document.getElementById("videoControl").style.display = "block";
+        }
+
+        if (!roomState.videoId) return;
+        if (socket.id !== roomState.ownerId) btn.disabled = true;
         else btn.disabled = false;
         if (!isPlayerReady || !isAutoplayUnlocked) {
           pendingRoomState = roomState;
@@ -99,10 +129,18 @@
         }
 
         if (loadedVideoId !== state.videoId) {
-          player.loadVideoById({
-            videoId: state.videoId,
-            startSeconds: videoTime,
-          });
+          // use cue (paused) or load (auto play) based on state
+          if (state.isPlaying && state.startedAt) {
+            player.loadVideoById({
+              videoId: state.videoId,
+              startSeconds: videoTime,
+            });
+          } else {
+            player.cueVideoById({
+              videoId: state.videoId,
+              startSeconds: videoTime,
+            });
+          }
 
           loadedVideoId = state.videoId;
           return;

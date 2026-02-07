@@ -1,36 +1,29 @@
-const express = require('express');
-const path = require('path');
-const { createServer } = require('http');
-const { Server } = require("socket.io")
+const express = require("express");
+const path = require("path");
+const { createServer } = require("http");
+const { Server } = require("socket.io");
 const app = express();
 const port = 3000;
 
-
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
-  // TODO: adapter 
+  // TODO: adapter
 });
 
-
-
 type RoomState = {
-  videoId: string,
-  isPlaying: boolean,
-  videoTime: number,
-  startedAt: number | null
-}
-
-const randomIds = ["sNY_2TEmzho", "zI383uEwA6Q", "B5YNiCfWC3A", "JQbjS0_ZfJ0"]; // TODO; remove later, random ids for multi room testing
-function getRandomId(): string {
-  return randomIds[Math.floor(Math.random() * randomIds.length)]!;
-}
+  videoId: string | undefined;
+  isPlaying: boolean;
+  videoTime: number;
+  startedAt: number | null;
+};
 
 type Room = {
-  state: RoomState,
-  clients: number,
-  ownerId: string | undefined
-  memberIds: string[]
-}
+  state: RoomState;
+  clients: number;
+  ownerId: string | undefined;
+  memberIds: string[];
+  videoIds: string[];
+};
 
 const rooms: Record<string, Room> = {};
 
@@ -38,33 +31,33 @@ function getRoom(roomId: string, socketId: string): Room {
   if (!rooms[roomId]) {
     rooms[roomId] = {
       state: {
-        videoId: getRandomId(),
+        videoId: undefined,
         isPlaying: false,
         videoTime: 0,
         startedAt: null,
       },
       clients: 0,
       ownerId: socketId,
-      memberIds: []
-    }
+      memberIds: [],
+      videoIds: [],
+    };
   }
   return rooms[roomId]!;
 }
 
-
-app.get('/', (_req: any, res: any) => {
-  res.sendFile(path.join(process.cwd(), '../client/landing.html'))
+app.get("/", (_req: any, res: any) => {
+  res.sendFile(path.join(process.cwd(), "../client/landing.html"));
 });
 
-app.get('/room/:roomId', (_req: any, res: any) => {
-  res.sendFile(path.join(process.cwd(), '../client/index.html'))
+app.get("/room/:roomId", (_req: any, res: any) => {
+  res.sendFile(path.join(process.cwd(), "../client/index.html"));
 });
 
-app.get('/health', (_req: any, res: any) => {
-  res.send('alive\n');
-})
+app.get("/health", (_req: any, res: any) => {
+  res.send("alive\n");
+});
 
-io.on('connection', (socket: any) => {
+io.on("connection", (socket: any) => {
   const roomId = socket.handshake.query.roomId as string;
   if (!roomId) return socket.disconnect();
   const room = getRoom(roomId, socket.id);
@@ -72,26 +65,30 @@ io.on('connection', (socket: any) => {
   room.ownerId ??= socket.id;
   room.memberIds.push(socket.id);
   console.log(`New connection: ${socket.id}\nTo room: ${roomId}`);
-  console.log(`Total connections: ${io.engine.clientsCount}\nRoom connections: ${room.clients}`);
+  console.log(
+    `Total connections: ${io.engine.clientsCount}\nRoom connections: ${room.clients}`,
+  );
 
-  socket.on('disconnect', () => {
-
-    room.memberIds = room.memberIds.filter(id => id !== socket.id);
-
+  socket.on("disconnect", () => {
+    room.memberIds = room.memberIds.filter((id) => id !== socket.id);
 
     if (socket.id === room.ownerId && room.memberIds.length > 0) {
       room.ownerId = room.memberIds[0];
     }
 
-
     if (room.clients > 0) --room.clients;
     console.log(`Disconnection: ${socket.id}\nFrom room: ${roomId}`);
-    console.log(`Total connections: ${io.engine.clientsCount}\nRoom connections: ${room.clients}`);
+    console.log(
+      `Total connections: ${io.engine.clientsCount}\nRoom connections: ${room.clients}`,
+    );
     if (room.clients === 0) {
       console.log(`Deleting empty room: ${roomId}`);
       delete rooms[roomId];
-    }
-    else io.to(roomId).emit("room-state", { ...room.state, ownerId: room.ownerId });
+    } else
+      io.to(roomId).emit("room-state", {
+        ...room.state,
+        ownerId: room.ownerId,
+      });
   });
 
   socket.join(roomId);
@@ -120,10 +117,19 @@ io.on('connection', (socket: any) => {
     io.to(roomId).emit("room-state", { ...room.state, ownerId: room.ownerId });
   });
 
+  socket.on("load-video", (videoId: string) => {
+    if (socket.id !== room.ownerId) return;
+    room.videoIds.push(videoId);
+    room.state.videoId = videoId;
+    room.state.videoTime = 0;
+    room.state.isPlaying = false;
+    room.state.startedAt = null;
+
+    io.to(roomId).emit("room-state", { ...room.state, ownerId: room.ownerId });
+  });
 });
 
-// TODO: server heartbeat 
-
+// TODO: server heartbeat
 
 app.post("/reset", (req: any, res: any) => {
   const roomId = req.query.roomId as string | undefined;
@@ -156,7 +162,6 @@ app.post("/reset", (req: any, res: any) => {
     error: "invalid roomId",
   });
 });
-
 
 httpServer.listen(port, () => {
   console.log("Listening on port " + port);
