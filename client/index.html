@@ -29,6 +29,14 @@
         color: white;
         cursor: pointer;
       }
+      #queue > ul {
+        max-height: 300px;
+        overflow-y: auto;
+        list-style: none;
+      }
+      .remove-btn {
+        margin-left: 10px;
+      }
     </style>
   </head>
   <body>
@@ -41,7 +49,13 @@
     </div>
     <div id="videoControl" style="display: none">
       <input id="videoInput" placeholder="Paste YouTube URL or ID" />
-      <button onclick="loadVideo()">Load Video</button>
+      <button onclick="addVideo()">Add Video</button>
+      <button onclick="playNext()">Play Next</button>
+    </div>
+    <div id="queue">
+      <div id="queue-header">Queue:</div>
+      <span id="queue-body">Queue empty.</span>
+      <ul></ul>
     </div>
     <div>
       Room: <span id="roomId"></span>
@@ -67,7 +81,9 @@
       let pendingRoomState = null;
       let lastRoomState = null;
       let isAutoplayUnlocked = false;
+      let queue = [];
       const btn = document.getElementById("controller");
+      const list = document.querySelector("#queue > ul");
 
       document.getElementById("overlay").addEventListener("click", (event) => {
         isAutoplayUnlocked = true;
@@ -85,6 +101,56 @@
         cpyBtn.textContent = "Copied!";
         setTimeout(() => (cpyBtn.textContent = "Copy Link"), 1000);
       }
+
+      function addVideo() {
+        const input = document.getElementById("videoInput").value;
+        const videoId = extractVideoId(input);
+        if (videoId) {
+          socket.emit("add-to-queue", videoId);
+          document.getElementById("videoInput").value = "";
+        }
+      }
+      function removeVideo(index) {
+        if(index === 0) socket.emit("play-next");
+        else socket.emit("remove-from-queue", index);
+      }
+      // TODO: improve render logic, instead of rebuilding everytime
+      function renderQueue() {
+        list.innerHTML = "";
+
+        if (queue.length === 0) {
+          document.getElementById("queue-body").textContent = "Queue empty.";
+          return;
+        }
+
+        document.getElementById("queue-body").textContent = "";
+
+        queue.forEach((videoId, index) => {
+          const item = document.createElement("li");
+          item.textContent = `${index + 1}. ${videoId}`;
+          if (index === 0) item.textContent += " (Now Playing)";
+          const removeBtn = document.createElement("button");
+          removeBtn.textContent = "Remove";
+          removeBtn.onclick = () => removeVideo(index);
+          removeBtn.classList.add("remove-btn");
+          removeBtn.disabled = true;
+          if (lastRoomState && socket.id === lastRoomState.ownerId) 
+            removeBtn.disabled = false;
+
+          item.appendChild(removeBtn);
+          list.appendChild(item);
+        });
+      }
+
+      socket.on("queue-update", (serverQueue) => {
+        queue = serverQueue;
+        renderQueue();
+      });
+
+      function playNext() {
+        socket.emit("play-next");
+      }
+
       function extractVideoId(input) {
         // handle full URLs: https://youtube.com/watch?v=ABC123
         // handle short URLs: https://youtu.be/ABC123
@@ -96,21 +162,20 @@
         return match ? match[1] : null;
       }
 
-      function loadVideo() {
-        const input = document.getElementById("videoInput").value;
-        const videoId = extractVideoId(input);
+      function loadVideo(videoId) {
         if (videoId) {
           socket.emit("load-video", videoId);
-          document.getElementById("videoInput").value = "";
         }
       }
       socket.on("room-state", (roomState) => {
         lastRoomState = roomState;
+        renderQueue();
         if (socket.id === roomState.ownerId) {
           document.getElementById("videoControl").style.display = "block";
         }
-
-        if (!roomState.videoId) return;
+        if (roomState.isPlaying) btn.textContent = "Pause";
+        else btn.textContent = "Play";
+        if (!roomState.videoId) return stopVideo();
         if (socket.id !== roomState.ownerId) btn.disabled = true;
         else btn.disabled = false;
         if (!isPlayerReady || !isAutoplayUnlocked) {
@@ -201,7 +266,14 @@
         }
       }
 
-      function onPlayerStateChange(event) {}
+      function onPlayerStateChange(event) {
+        if (
+          event.data === playerStates.ENDED &&
+          socket.id === lastRoomState?.ownerId
+        ) {
+          socket.emit("play-next");
+        }
+      }
 
       function stopVideo() {
         player.stopVideo();

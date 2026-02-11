@@ -22,7 +22,7 @@ type Room = {
   clients: number;
   ownerId: string | undefined;
   memberIds: string[];
-  videoIds: string[];
+  queue: string[];
 };
 
 const rooms: Record<string, Room> = {};
@@ -39,7 +39,7 @@ function getRoom(roomId: string, socketId: string): Room {
       clients: 0,
       ownerId: socketId,
       memberIds: [],
-      videoIds: [],
+      queue: [],
     };
   }
   return rooms[roomId]!;
@@ -92,7 +92,7 @@ io.on("connection", (socket: any) => {
   });
 
   socket.join(roomId);
-
+  socket.emit("queue-update", room.queue);
   socket.emit("room-state", { ...room.state, ownerId: room.ownerId });
   socket.on("play-request", () => {
     if (socket.id !== room.ownerId) return;
@@ -117,15 +117,53 @@ io.on("connection", (socket: any) => {
     io.to(roomId).emit("room-state", { ...room.state, ownerId: room.ownerId });
   });
 
-  socket.on("load-video", (videoId: string) => {
+  socket.on("add-to-queue", (videoId: string) => {
     if (socket.id !== room.ownerId) return;
-    room.videoIds.push(videoId);
-    room.state.videoId = videoId;
-    room.state.videoTime = 0;
-    room.state.isPlaying = false;
-    room.state.startedAt = null;
 
+    room.queue.push(videoId);
+    // load the first video if no video is playing
+    if (!room.state.videoId && room.queue.length > 0) {
+      room.state.videoId = room.queue[0];
+      room.state.videoTime = 0;
+      room.state.isPlaying = false;
+      room.state.startedAt = null;
+    }
+
+    io.to(roomId).emit("queue-update", room.queue);
     io.to(roomId).emit("room-state", { ...room.state, ownerId: room.ownerId });
+  });
+
+  socket.on("play-next", () => {
+    if (socket.id !== room.ownerId) return;
+
+    // remove video which was alr played
+    if (room.queue.length > 0) {
+      room.queue.shift();
+    }
+
+    // load next video if available
+    if (room.queue.length > 0) {
+      room.state.videoId = room.queue[0];
+      room.state.videoTime = 0;
+      room.state.isPlaying = true;
+      room.state.startedAt = Date.now();
+    } else {
+      room.state.videoId = undefined;
+      room.state.isPlaying = false;
+      room.state.startedAt = null;
+    }
+
+    io.to(roomId).emit("queue-update", room.queue);
+    io.to(roomId).emit("room-state", { ...room.state, ownerId: room.ownerId });
+  });
+
+  socket.on("remove-from-queue", (index: number) => {
+    if (socket.id !== room.ownerId) return;
+    if (index < 1 || index >= room.queue.length) return;
+
+    room.queue.splice(index, 1);
+
+    io.to(roomId).emit("queue-update", room.queue);
   });
 });
 
